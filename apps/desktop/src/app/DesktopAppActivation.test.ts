@@ -7,7 +7,8 @@ import * as NodePath from "node:path";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   DesktopAppActivationRequest,
-  DesktopAppActivationResponse,
+  DesktopAppControlRequest,
+  DesktopAppControlResponse,
 } from "@t3tools/contracts/desktopAppActivation";
 import { resolveDesktopAppControlAddress } from "@t3tools/shared/desktopAppControl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -66,8 +67,8 @@ function startOkServer(
   });
 }
 
-function exchange(address: string, payload: DesktopAppActivationRequest) {
-  return new Promise<DesktopAppActivationResponse>((resolve, reject) => {
+function exchange(address: string, payload: DesktopAppControlRequest) {
+  return new Promise<DesktopAppControlResponse>((resolve, reject) => {
     const socket = NodeNet.createConnection(address);
     socket.setEncoding("utf8");
     let buffer = "";
@@ -78,7 +79,7 @@ function exchange(address: string, payload: DesktopAppActivationRequest) {
       const newline = buffer.indexOf("\n");
       if (newline === -1) return;
       socket.destroy();
-      resolve(JSON.parse(buffer.slice(0, newline)) as DesktopAppActivationResponse);
+      resolve(JSON.parse(buffer.slice(0, newline)) as DesktopAppControlResponse);
     });
   });
 }
