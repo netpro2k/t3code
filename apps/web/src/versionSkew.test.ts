@@ -23,12 +23,12 @@ describe("versionSkew", () => {
       }),
     ).toBe("'t3' update --base-dir '/home/u/.t3' 0.0.45");
     expect(
-      manualServerUpdateCommand("0.0.45", {
+      manualServerUpdateCommand("0.1.10-netpro2k", {
         kind: "t3-launcher",
         launcher: "/opt/maria's bin/t3",
         baseDir: "/data/t3 home",
       }),
-    ).toBe("'/opt/maria'\\''s bin/t3' update --base-dir '/data/t3 home' 0.0.45");
+    ).toBe("'/opt/maria'\\''s bin/t3' update --base-dir '/data/t3 home' 0.1.10-netpro2k");
   });
   beforeEach(() => {
     branding.APP_VERSION = "0.0.34";
@@ -59,4 +59,24 @@ describe("versionSkew", () => {
       });
     },
   );
+  it("offers newer fork revisions without treating a newer server as outdated", () => {
+    expect(resolveVersionMismatch("0.0.43-netpro2k.2", "0.0.43-netpro2k.10")).toEqual({
+      clientVersion: "0.0.43-netpro2k.10",
+      serverVersion: "0.0.43-netpro2k.2",
+      hint: MISMATCH_HINT,
+    });
+    expect(resolveVersionMismatch("0.0.43-netpro2k.10", "0.0.43-netpro2k.2")).toBeNull();
+    expect(resolveVersionMismatch("0.0.43-netpro2k.2", "0.0.43-netpro2k.2")).toBeNull();
+  });
+
+  it("offers the first numbered build after the unnumbered fork release", () => {
+    expect(resolveVersionMismatch("0.0.45-netpro2k", "0.0.45-netpro2k.1")?.serverVersion).toBe(
+      "0.0.45-netpro2k",
+    );
+    expect(resolveVersionMismatch("0.0.45-netpro2k.1", "0.0.45-netpro2k")).toBeNull();
+  });
+
+  it("uses the archive updater for fork versions instead of npm", () => {
+    expect(manualServerUpdateCommand("0.0.43-netpro2k.1")).toBe("t3 update 0.0.43-netpro2k.1");
+  });
 });
