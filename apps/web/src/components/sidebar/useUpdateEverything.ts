@@ -1,7 +1,11 @@
 import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
-import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import {
+  cliReleaseChannelOf,
+  desktopUpdateChannelOf,
+  isForkReleaseVersion,
+} from "@t3tools/shared/cliRelease";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Atom } from "effect/reactivity";
 
@@ -9,6 +13,7 @@ import { APP_VERSION } from "~/branding";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
 import { useEnvironments } from "~/state/environments";
+import { useForkReleasePublished } from "~/state/forkRelease";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { npmReleaseAtom } from "~/state/npmRelease";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
@@ -28,6 +33,7 @@ import {
   resolveFleetTargetVersion,
   runUpdateEverything,
   type UpdateRunMachine,
+  type SkippedMachine,
 } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
@@ -88,6 +94,7 @@ export function useUpdateEverything(
   const registry = useAtomValue(
     lookUpNewest &&
       localUpdateVersion !== null &&
+      !isForkReleaseVersion(APP_VERSION) &&
       cliReleaseChannelOf(APP_VERSION) !== "preview" &&
       machines.every((machine) => machine.serverConfig?.managedPolicy === undefined)
       ? npmReleaseAtom(desktopUpdateChannelOf(APP_VERSION))
@@ -97,9 +104,25 @@ export function useUpdateEverything(
     localUpdateVersion ?? APP_VERSION,
     AsyncResult.isSuccess(registry) ? (registry.value?.version ?? null) : null,
   );
-  const { targets: servers, skipped } = channelSwitch
+  const { targets: behindServers, skipped: unreachable } = channelSwitch
     ? collectChannelSwitchTargets(machines, channelSwitch, resolve)
     : collectServerUpdateTargets(machines, targetVersion, resolve);
+  // Standalone servers require our published archive, including server-only updates.
+  const needsArchive = behindServers.some((server) => server.selfUpdate !== "desktop-managed");
+  const published = useForkReleasePublished(needsArchive ? targetVersion : null);
+  const servers = published
+    ? behindServers
+    : behindServers.filter((server) => server.selfUpdate === "desktop-managed");
+  const skipped: ReadonlyArray<SkippedMachine> = [
+    ...unreachable,
+    ...behindServers
+      .filter((server) => !servers.includes(server))
+      .map((server) => ({
+        environmentId: server.environmentId,
+        label: server.serverLabel,
+        reason: `t3@${targetVersion} has no published fork server archive yet`,
+      })),
+  ];
   // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.
   const moving = servers.filter((server) => server.trackOnly !== true);
   const restarts = collectRestartingMachines(machines, moving, localUpdateVersion !== null);
