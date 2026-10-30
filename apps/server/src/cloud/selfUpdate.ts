@@ -8,38 +8,42 @@ import {
   type ServerSelfUpdateResult,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
-import { HttpClient } from "effect/http";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import {
-  CLI_RELEASE_BASE_URL_ENV,
   cliReleaseChannelOf,
+  CliRelease,
+  CLI_RELEASE_REPOSITORY,
+  cliArchivePlatformKey,
+  cliReleaseHasArchive,
+  cliReleaseTagUrl,
   crossesReleaseTrack,
+  isForkReleaseVersion,
 } from "@t3tools/shared/cliRelease";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { resolveMirrorVersion, resolveNewestVersion } from "../cli/update.ts";
+import { resolveNewestVersion } from "../cli/update.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
+import { managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
   ensurePinnedRuntimeInstalled,
-  isUnpublishedRelease,
   pinnedRuntimePaths,
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
@@ -156,10 +160,6 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
   const httpClient = yield* HttpClient.HttpClient;
-  const mirror = managedUpdateMirror(policy.document);
-  const releaseBaseUrl =
-    mirror?.feedUrl ??
-    Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
   const installing = yield* Ref.make(false);
 
   yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
@@ -226,6 +226,33 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }
 
     return yield* Effect.gen(function* () {
+      // The App Store client can request upstream versions. Check publication
+      // before consulting the runtime cache or starting any install side effect.
+      if (!isForkReleaseVersion(targetVersion)) {
+        return yield* failWith(
+          `Only published ${CLI_RELEASE_REPOSITORY} fork versions can be installed.`,
+        );
+      }
+      const platformKey = cliArchivePlatformKey(platform, arch);
+      if (platformKey === undefined) {
+        return yield* failWith(`No fork server archive is supported for ${platform}-${arch}.`);
+      }
+      const release = yield* httpClient
+        .execute(HttpClientRequest.get(cliReleaseTagUrl(targetVersion)))
+        .pipe(
+          Effect.flatMap(HttpClientResponse.filterStatusOk),
+          Effect.flatMap((response) => response.text),
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(CliRelease))),
+          Effect.timeout("30 seconds"),
+          Effect.mapError((cause) =>
+            failWith(`Could not verify the fork release ${targetVersion}.`, cause),
+          ),
+        );
+      if (!cliReleaseHasArchive(release, targetVersion, platformKey)) {
+        return yield* failWith(
+          `Fork release ${targetVersion} is not published with a ${platformKey} server archive and checksums.`,
+        );
+      }
       yield* reportProgress("downloading");
       const paths = yield* ensurePinnedRuntimeInstalled({
         baseDir: serverConfig.baseDir,
@@ -236,8 +263,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         httpClient,
         platform,
         arch,
-        releaseBaseUrl,
-        requirePublishedRelease: mirror !== undefined,
+        requirePublishedRelease: true,
         validate: (runtime) =>
           runStagedServicePreflight({
             runner,
@@ -250,12 +276,6 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         Effect.mapError((error) => {
           if (error._tag === "PinnedRuntimePreflightBlockedError") {
             return failWith(error.reason, error);
-          }
-          if (mirror !== undefined && isUnpublishedRelease(error)) {
-            return failWith(
-              `${mirror.organization}'s update mirror has no t3@${targetVersion} for this machine.`,
-              error,
-            );
           }
           const downloadFailure = [
             error.httpStatus === undefined ? undefined : `HTTP ${error.httpStatus}`,
@@ -315,9 +335,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     let staged: string | undefined;
     const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
       if (yield* Ref.get(installing)) return;
-      const targetVersion = yield* mirror === undefined
-        ? resolveNewestVersion(channel)
-        : resolveMirrorVersion(mirror, channel);
+      const targetVersion = yield* resolveNewestVersion(channel);
       if (
         !isExactServiceVersion(targetVersion) ||
         compareExactServiceVersions(targetVersion, staged ?? packageJson.version) <= 0
