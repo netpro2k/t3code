@@ -33,8 +33,20 @@ function isSealedDataFile(file: string): boolean {
 
 export default async function sign(options: SignOptions): Promise<void> {
   const { ignore } = options;
+  const localIdentity =
+    process.env.T3CODE_SIGNING_DIRECTORY && process.env.T3CODE_CLI_MAC_SIGN_IDENTITY;
+  const keychain = process.env.CSC_KEYCHAIN;
+  if (localIdentity && !keychain)
+    throw new Error("The local signing identity requires CSC_KEYCHAIN.");
   await signApplication({
     ...options,
+    ...(localIdentity && keychain
+      ? {
+          identity: localIdentity,
+          identityValidation: false,
+          keychain,
+        }
+      : {}),
     batchCodesignCalls: true,
     ignore: (file) =>
       isSealedDataFile(file) ||
