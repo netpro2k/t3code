@@ -11,6 +11,8 @@ import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore
 import { observeResize } from "../../lib/observeResize";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
+const PHONE_MEDIA_QUERY = "(max-width: 639px) and (pointer: coarse)";
+
 function panelWidthTransitions(element: HTMLElement) {
   const panels = element
     .closest("[data-panel-animations]")
@@ -131,6 +133,7 @@ export function ChatCanvas({
           maxHtmlPreviewWidth: Number.parseFloat(getComputedStyle(htmlPreviewProbe).width),
           minChatWidth: Number.parseFloat(styles.minWidth),
           detailsCardWidth: Number.parseFloat(getComputedStyle(detailsCardProbe).width),
+          detailsCardPopoverWhenNarrow: window.matchMedia(PHONE_MEDIA_QUERY).matches,
           composerHeight: composerOverlayElement?.getBoundingClientRect().height ?? 0,
           timelineGutter: timelineElement
             ? (timelineElement.offsetWidth - timelineElement.clientWidth) / 2
