@@ -7,7 +7,10 @@ import {
   resolveChatCanvasLayout,
   type ChatCanvasPreview,
 } from "./chatCanvasLayout";
-import { resolveThreadDetailsCardLayout } from "./threadDetailsCardLayout";
+import {
+  detailsCardFitsBesideChat,
+  resolveThreadDetailsCardLayout,
+} from "./threadDetailsCardLayout";
 
 interface CanvasEdges {
   readonly left: number;
@@ -38,6 +41,7 @@ export interface ChatCanvasMeasurements {
   readonly maxHtmlPreviewWidth: number;
   readonly minChatWidth: number;
   readonly detailsCardWidth: number;
+  readonly detailsCardPopoverWhenNarrow?: boolean;
   readonly composerHeight: number;
   readonly timelineGutter: number;
   /** The find bar's box in canvas coordinates while it is shown. */
@@ -91,6 +95,7 @@ const sameMeasurements = (a: ChatCanvasMeasurements, b: ChatCanvasMeasurements) 
   a.maxHtmlPreviewWidth === b.maxHtmlPreviewWidth &&
   a.minChatWidth === b.minChatWidth &&
   a.detailsCardWidth === b.detailsCardWidth &&
+  a.detailsCardPopoverWhenNarrow === b.detailsCardPopoverWhenNarrow &&
   a.composerHeight === b.composerHeight &&
   a.timelineGutter === b.timelineGutter &&
   sameEdges(a.findBar, b.findBar);
@@ -173,6 +178,8 @@ export function resolveChatCanvasModel({
     lane,
     frame: null,
     topInset: detailsCardTopInset,
+    composerHeight: measurements.composerHeight,
+    popoverWhenNarrow: measurements.detailsCardPopoverWhenNarrow ?? false,
   });
   const measuredHeight =
     threadRef !== null &&
@@ -182,9 +189,15 @@ export function resolveChatCanvasModel({
     detailsCardMeasurement.width === preferredDetailsCard?.width
       ? detailsCardMeasurement.fullContentHeight
       : null;
-  // Only the mini player uses detailsCard.bottom; reserve the card's lane immediately on thread
-  // switch when no preview is active so chat width stays steady until the card measures.
+  const fitsBesideChat = detailsCardFitsBesideChat({
+    container,
+    narrowestWidth: measurements.narrowestWidth ?? measurements.width,
+    width: measurements.detailsCardWidth,
+    lane,
+  });
+  // Only a card beside the chat reserves its lane; a narrow card floats over it.
   const detailsCard =
+    fitsBesideChat &&
     threadRef !== null &&
     preferredDetailsCard &&
     (measuredHeight === null ? preview === null : measuredHeight > 0)
@@ -221,7 +234,7 @@ export function resolveChatCanvasModel({
   // Before it has measured, it is assumed to fill its column.
   const openCard =
     detailsCard ??
-    (threadRef !== null && preferredDetailsCard && measuredHeight === null
+    (fitsBesideChat && threadRef !== null && preferredDetailsCard && measuredHeight === null
       ? {
           left: preferredDetailsCard.x,
           right: preferredDetailsCard.x + preferredDetailsCard.width,
@@ -238,6 +251,8 @@ export function resolveChatCanvasModel({
     frame: openLayout.frame,
     overlapsDetailsCard: openLayout.overlapsDetailsCard,
     topInset: detailsCardTopInset,
+    composerHeight: measurements.composerHeight,
+    popoverWhenNarrow: measurements.detailsCardPopoverWhenNarrow ?? false,
   });
   const detailsCardMode: ThreadPanelPresentation = detailsCardPlacement ? "inline" : "popover";
   return {
@@ -281,8 +296,16 @@ function settledCardLane(measurements: ChatCanvasMeasurements, width: number): C
     lane: { padding: measurements.padding, minChatWidth: measurements.minChatWidth },
     frame: null,
     topInset: measurements.findBar?.bottom ?? 0,
+    composerHeight: measurements.composerHeight,
+    popoverWhenNarrow: measurements.detailsCardPopoverWhenNarrow ?? false,
   });
-  const cardReserve = card ? width - card.x : measurements.padding - DETAILS_CARD_CLEARANCE;
+  const fits = detailsCardFitsBesideChat({
+    container: { width },
+    narrowestWidth: width,
+    width: measurements.detailsCardWidth,
+    lane: { padding: measurements.padding, minChatWidth: measurements.minChatWidth },
+  });
+  const cardReserve = card && fits ? width - card.x : measurements.padding - DETAILS_CARD_CLEARANCE;
   return {
     width,
     cardReserve,
