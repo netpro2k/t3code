@@ -3,7 +3,10 @@ import { createStore } from "zustand";
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import type { DetailsCardMeasurement } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout, type ChatCanvasPreview } from "./chatCanvasLayout";
-import { resolveThreadDetailsCardLayout } from "./threadDetailsCardLayout";
+import {
+  detailsCardFitsBesideChat,
+  resolveThreadDetailsCardLayout,
+} from "./threadDetailsCardLayout";
 
 interface CanvasEdges {
   readonly left: number;
@@ -20,6 +23,7 @@ export interface ChatCanvasMeasurements {
   readonly maxHtmlPreviewWidth: number;
   readonly minChatWidth: number;
   readonly detailsCardWidth: number;
+  readonly detailsCardPopoverWhenNarrow?: boolean;
   readonly composerHeight: number;
   readonly timelineGutter: number;
   /** The find bar's box in canvas coordinates while it is shown. */
@@ -68,6 +72,7 @@ const sameMeasurements = (a: ChatCanvasMeasurements, b: ChatCanvasMeasurements) 
   a.maxHtmlPreviewWidth === b.maxHtmlPreviewWidth &&
   a.minChatWidth === b.minChatWidth &&
   a.detailsCardWidth === b.detailsCardWidth &&
+  a.detailsCardPopoverWhenNarrow === b.detailsCardPopoverWhenNarrow &&
   a.composerHeight === b.composerHeight &&
   a.timelineGutter === b.timelineGutter &&
   sameEdges(a.findBar, b.findBar);
@@ -136,6 +141,8 @@ export function resolveChatCanvasModel({
     lane,
     frame: null,
     topInset: detailsCardTopInset,
+    composerHeight: measurements.composerHeight,
+    popoverWhenNarrow: measurements.detailsCardPopoverWhenNarrow ?? false,
   });
   const measuredHeight =
     threadRef !== null &&
@@ -147,8 +154,15 @@ export function resolveChatCanvasModel({
       : null;
   // Only the mini player uses detailsCard.bottom; reserve the card's lane immediately on thread
   // switch when no preview is active so chat width stays steady until the card measures.
+  // A card too wide to sit beside the chat floats over it and leaves the chat's width alone.
   const detailsCard =
     detailsCardInlineOpen &&
+    detailsCardFitsBesideChat({
+      container,
+      narrowestWidth: measurements.narrowestWidth ?? measurements.width,
+      width: measurements.detailsCardWidth,
+      lane,
+    }) &&
     threadRef !== null &&
     preferredDetailsCard &&
     (measuredHeight === null ? preview === null : measuredHeight > 0)
@@ -178,6 +192,8 @@ export function resolveChatCanvasModel({
     frame: layout.frame,
     overlapsDetailsCard: layout.overlapsDetailsCard,
     topInset: detailsCardTopInset,
+    composerHeight: measurements.composerHeight,
+    popoverWhenNarrow: measurements.detailsCardPopoverWhenNarrow ?? false,
   });
   const detailsCardMode: ThreadPanelPresentation = detailsCardPlacement ? "inline" : "popover";
   return {

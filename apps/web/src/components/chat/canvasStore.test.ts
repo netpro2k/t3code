@@ -24,18 +24,23 @@ const measurements = (width: number, height = 900): ChatCanvasMeasurements => ({
 });
 
 describe("chat canvas model", () => {
-  it("shows the details card inline only where the canvas fits it beside the chat", () => {
-    const resolve = (width: number, narrowestWidth = width) =>
+  it("keeps the details card docked at any width, except on phones", () => {
+    const resolve = (width: number, phone = false, open = true, height = 900) =>
       resolveChatCanvasModel({
-        measurements: { ...measurements(width), narrowestWidth },
+        measurements: { ...measurements(width, height), detailsCardPopoverWhenNarrow: phone },
         detailsCardMeasurement: null,
         threadRef,
         preview: null,
-        detailsCardInlineOpen: true,
-      }).detailsCardMode;
-    expect(resolve(1400)).toBe("inline");
-    expect(resolve(900)).toBe("popover");
-    expect(resolve(1400, 900)).toBe("popover");
+        detailsCardInlineOpen: open,
+      });
+    expect(resolve(1400).detailsCardMode).toBe("inline");
+    expect(resolve(400).detailsCardMode).toBe("inline");
+    expect(resolve(400, true).detailsCardMode).toBe("popover");
+
+    // Over a narrow chat, the open card changes nothing about the chat and clears the composer.
+    expect(resolve(900).layout.chat).toEqual(resolve(900, false, false).layout.chat);
+    expect(resolve(900).detailsCardPlacement?.height).toBe(696);
+    expect(resolve(900, false, true, 150).detailsCardPlacement?.height).toBe(126);
   });
 
   it("keeps state identity when a measurement repeats", () => {
